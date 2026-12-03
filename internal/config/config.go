@@ -43,6 +43,11 @@ type Config struct {
 	AttestAudience   string // audience for leaderboard attestation claims
 	CallbackAudience string // audience for the buffer completion-callback token
 	CallbackTimeout  time.Duration
+	// CallbackInsecureTLS accepts the Buffer TEE's self-signed certificate on
+	// the completion callback. For deployments with no TLS-terminating proxy
+	// in front of the buffer (dev); the callback stays authenticated by its
+	// payload-bound attestation token. Off unless CALLBACK_TLS_INSECURE=1.
+	CallbackInsecureTLS bool
 }
 
 // FromEnv builds the Config from the environment.
@@ -76,6 +81,8 @@ func FromEnv() Config {
 		AttestAudience:   "https://tanuh-processing-tee",
 		CallbackAudience: getEnv("CALLBACK_AUDIENCE", "tanuh-buffer-callback"),
 		CallbackTimeout:  10 * time.Second,
+
+		CallbackInsecureTLS: getEnv("CALLBACK_TLS_INSECURE", "0") == "1",
 	}
 }
 
