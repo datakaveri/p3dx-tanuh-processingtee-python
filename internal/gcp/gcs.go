@@ -37,8 +37,10 @@ func ListObjects(ctx context.Context, bucket, prefix string) ([]string, error) {
 	var names []string
 	pageToken := ""
 	for {
-		u := fmt.Sprintf("https://storage.googleapis.com/storage/v1/b/%s/o?prefix=%s",
-			url.PathEscape(bucket), url.QueryEscape(prefix))
+		// Names only: with full metadata a 1000-object page is ~1.3 MB, over the
+		// 1 MiB read limit below, and the cut-off JSON fails to parse.
+		u := fmt.Sprintf("https://storage.googleapis.com/storage/v1/b/%s/o?prefix=%s&fields=%s",
+			url.PathEscape(bucket), url.QueryEscape(prefix), url.QueryEscape("items(name),nextPageToken"))
 		if pageToken != "" {
 			u += "&pageToken=" + url.QueryEscape(pageToken)
 		}
