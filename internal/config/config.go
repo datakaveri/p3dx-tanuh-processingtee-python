@@ -66,7 +66,7 @@ func FromEnv() Config {
 		StopZone:     getEnv("ZONE", "us-central1-a"),
 		StopInstance: getEnv("INSTANCE", "gpu-cs-tdx-h100"),
 
-		EvaluatorsBucket: "tanuh-evaluators",
+		EvaluatorsBucket: "tanuh-evaluators-sbx", // dev image only (p3dx-tanuh-sandbox); prod: tanuh-evaluators
 		DecryptWorkers:   16,
 
 		IdleTimeout:      secondsEnv("PROCESSING_IDLE_TIMEOUT_SECONDS", 300),
