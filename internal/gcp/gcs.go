@@ -27,6 +27,28 @@ var apiClient = &http.Client{Transport: &http.Transport{
 	TLSHandshakeTimeout: 15 * time.Second,
 }}
 
+// listPageLimit caps one GCS list response. Pages ask only for object names
+// (see listPageURL), so a full 1000-object page is ~100 KB; the full object
+// metadata GCS returns by default is ~1-2 KB per object and overflowed 1 MiB
+// on large datasets.
+const listPageLimit = 8 << 20
+
+// errResponseTooLarge is returned (wrapped) when a response exceeds the
+// caller's limit, instead of handing back a silently truncated body.
+var errResponseTooLarge = errors.New("response larger than limit")
+
+// listPageURL builds a GCS JSON API list request for one page of objects
+// under prefix, returning only each object's name and the next page token.
+func listPageURL(bucket, prefix, pageToken string) string {
+	q := url.Values{}
+	q.Set("prefix", prefix)
+	q.Set("fields", "items(name),nextPageToken")
+	if pageToken != "" {
+		q.Set("pageToken", pageToken)
+	}
+	return fmt.Sprintf("https://storage.googleapis.com/storage/v1/b/%s/o?%s", url.PathEscape(bucket), q.Encode())
+}
+
 // ListObjects returns the names of all objects under prefix in bucket
 // (following pagination), using the attached service-account token.
 func ListObjects(ctx context.Context, bucket, prefix string) ([]string, error) {
@@ -37,14 +59,7 @@ func ListObjects(ctx context.Context, bucket, prefix string) ([]string, error) {
 	var names []string
 	pageToken := ""
 	for {
-		// Names only: with full metadata a 1000-object page is ~1.3 MB, over the
-		// 1 MiB read limit below, and the cut-off JSON fails to parse.
-		u := fmt.Sprintf("https://storage.googleapis.com/storage/v1/b/%s/o?prefix=%s&fields=%s",
-			url.PathEscape(bucket), url.QueryEscape(prefix), url.QueryEscape("items(name),nextPageToken"))
-		if pageToken != "" {
-			u += "&pageToken=" + url.QueryEscape(pageToken)
-		}
-		raw, status, err := getWithTimeout(ctx, u, token, 30*time.Second, 1<<20)
+		raw, status, err := getWithTimeout(ctx, listPageURL(bucket, prefix, pageToken), token, 30*time.Second, listPageLimit)
 		if err != nil {
 			return nil, fmt.Errorf("gcp: GCS list gs://%s/%s: %w", bucket, prefix, err)
 		}
@@ -146,6 +161,19 @@ func getWithTimeout(ctx context.Context, u, token string, timeout time.Duration,
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	raw, err := readLimited(resp.Body, limit)
 	return raw, resp.StatusCode, err
+}
+
+// readLimited reads all of r, failing with errResponseTooLarge if it holds
+// more than limit bytes.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("%w of %d bytes", errResponseTooLarge, limit)
+	}
+	return raw, nil
 }
